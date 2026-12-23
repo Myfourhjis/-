@@ -291,18 +291,37 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
 <div class="page" id="pgUpgrade">
   <div class="sh">Апгрейдер</div>
   <div class="upg-wrap">
+
+    <!-- ШАГ 1: выбери свой подарок -->
     <div class="upg-panel">
-      <div class="upg-panel-title">Ваши подарки — выберите для апгрейда</div>
+      <div class="upg-panel-title">① Ваш подарок для апгрейда</div>
       <div class="inv-grid" id="invGrid"></div>
     </div>
+
     <div class="upg-arrow">⬇️</div>
-    <div class="upg-panel">
-      <div class="upg-panel-title">Результат апгрейда</div>
-      <div class="upg-target" id="upgTarget"><span style="font-size:26px;color:var(--text3)">?</span></div>
+
+    <!-- ШАГ 2: выбери цель -->
+    <div class="upg-panel" id="targetPanel" style="opacity:.4;pointer-events:none;">
+      <div class="upg-panel-title">② Выберите цель апгрейда</div>
+      <div class="inv-grid" id="targetGrid"></div>
+    </div>
+
+    <div class="upg-arrow" id="upgArrow2" style="opacity:.4;">⬇️</div>
+
+    <!-- Итог -->
+    <div class="upg-panel" id="summaryPanel" style="opacity:.4;pointer-events:none;">
+      <div class="upg-panel-title">Итог</div>
+      <div style="display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:14px;">
+        <div class="upg-target" id="upgSrc" style="width:76px;"><span style="font-size:22px;color:var(--text3)">?</span></div>
+        <div style="font-size:22px;">→</div>
+        <div class="upg-target" id="upgDst" style="width:76px;"><span style="font-size:22px;color:var(--text3)">?</span></div>
+      </div>
       <div class="chance-row"><span>Шанс успеха</span><span id="chanceLabel">—</span></div>
       <div class="chance-track"><div class="chance-bar" id="chanceBar" style="width:0"></div></div>
+      <div class="chance-row" style="margin-top:4px;"><span>Стоимость апгрейда</span><span id="upgCostLabel" style="color:var(--gold2);font-weight:800;">—</span></div>
       <button class="upg-btn" id="upgBtn" disabled onclick="doUpgrade()">⚡ Апгрейд</button>
     </div>
+
     <div style="height:12px"></div>
   </div>
 </div>
@@ -316,6 +335,16 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
   </div>
   <div class="llist" id="lList"></div>
   <div style="height:12px"></div>
+</div>
+
+<!-- TARGET PICKER OVERLAY -->
+<div class="overlay" id="targetOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title">Выберите цель апгрейда</div>
+    <div class="sheet-sub" id="targetOverlaySub">Доступные подарки для апгрейда</div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-height:50vh;overflow-y:auto;padding-bottom:4px;" id="targetPickGrid"></div>
+  </div>
 </div>
 
 <!-- PROFILE -->
@@ -501,7 +530,7 @@ let ST = JSON.parse(localStorage.getItem('gd3') || 'null') || {
   name:'Player', at:'', stars:200,
   inv:[], stats:{opened:0, wins:0, bestWin:null}, feed:[], joined:Date.now()
 };
-let curCase=null, spinning=false, pendingWin=null, selIdx=null;
+let curCase=null, spinning=false, pendingWin=null, selIdx=null, selTarget=null;
 const save = () => localStorage.setItem('gd3', JSON.stringify(ST));
 
 // ===================== BOOT =====================
@@ -703,7 +732,7 @@ function renderInv(){
     d.innerHTML = '<span class="is-e">' + g.e + '</span>' +
                   '<span class="is-n">' + g.n + '</span>' +
                   '<span class="is-s">⭐' + g.buy + '</span>';
-    d.onclick = function(){ pickUpg(i); };
+    d.onclick = function(){ pickSrc(i); };
     el.appendChild(d);
   });
   if(ST.inv.length < 9){
@@ -713,51 +742,113 @@ function renderInv(){
   }
 }
 
-function pickUpg(i){
+function pickSrc(i){
   selIdx = i;
+  selTarget = null;
   renderInv();
-  const g = G[ST.inv[i].k];
-  const cfg = UPG[g.r];
-  const tk = cfg.targets[Math.floor(Math.random() * cfg.targets.length)];
+  renderTargetGrid();
+  // unlock target panel
+  document.getElementById('targetPanel').style.opacity = '1';
+  document.getElementById('targetPanel').style.pointerEvents = 'auto';
+  document.getElementById('upgArrow2').style.opacity = '1';
+  document.getElementById('summaryPanel').style.opacity = '.4';
+  document.getElementById('summaryPanel').style.pointerEvents = 'none';
+  document.getElementById('upgBtn').disabled = true;
+  // reset summary
+  document.getElementById('upgSrc').innerHTML = '<span class="ut-e">' + G[ST.inv[i].k].e + '</span><span class="ut-n">' + G[ST.inv[i].k].n + '</span>';
+  document.getElementById('upgDst').innerHTML = '<span style="font-size:22px;color:var(--text3)">?</span>';
+  document.getElementById('chanceLabel').textContent = '—';
+  document.getElementById('chanceBar').style.width = '0';
+  document.getElementById('upgCostLabel').textContent = '—';
+}
+
+function renderTargetGrid(){
+  const el = document.getElementById('targetGrid');
+  el.innerHTML = '';
+  if(selIdx === null) return;
+  const src = G[ST.inv[selIdx].k];
+  const cfg = UPG[src.r];
+  cfg.targets.forEach(function(tk){
+    const tg = G[tk];
+    const d = document.createElement('div');
+    d.className = 'inv-slot' + (selTarget === tk ? ' sel' : '');
+    d.innerHTML = '<span class="is-e">' + tg.e + '</span>' +
+                  '<span class="is-n">' + tg.n + '</span>' +
+                  '<span class="is-s">⭐' + tg.buy + '</span>' +
+                  (tg.nft ? '<span style="font-size:7px;color:var(--purple3);font-weight:800;">NFT</span>' : '');
+    d.onclick = function(){ pickTarget(tk); };
+    el.appendChild(d);
+  });
+}
+
+function pickTarget(tk){
+  if(selIdx === null) return;
+  selTarget = tk;
+  renderTargetGrid();
+  const src = G[ST.inv[selIdx].k];
   const tg = G[tk];
-  const upgTarget = document.getElementById('upgTarget');
-  upgTarget.innerHTML = '<span class="ut-e">' + tg.e + '</span>' +
-                        '<span class="ut-n">' + tg.n + '</span>' +
-                        '<span style="font-size:9px;color:var(--gold2);font-weight:700;">⭐' + tg.buy + '</span>';
-  upgTarget.dataset.tk = tk;
+  const cfg = UPG[src.r];
+  // upgrade cost: use gift's upg price, min 25 stars
+  const cost = src.upg > 0 ? src.upg : 25;
+  document.getElementById('upgSrc').innerHTML = '<span class="ut-e">' + src.e + '</span><span class="ut-n">' + src.n + '</span>';
+  document.getElementById('upgDst').innerHTML = '<span class="ut-e">' + tg.e + '</span><span class="ut-n">' + tg.n + '</span>';
   document.getElementById('chanceLabel').textContent = cfg.chance + '%';
   document.getElementById('chanceBar').style.width = cfg.chance + '%';
+  document.getElementById('upgCostLabel').textContent = '⭐ ' + cost.toLocaleString();
+  // unlock summary
+  document.getElementById('summaryPanel').style.opacity = '1';
+  document.getElementById('summaryPanel').style.pointerEvents = 'auto';
   document.getElementById('upgBtn').disabled = false;
+  document.getElementById('upgBtn').textContent = '⚡ Апгрейд за ⭐ ' + cost.toLocaleString();
 }
 
 function doUpgrade(){
-  if(selIdx === null) return;
+  if(selIdx === null || !selTarget) return;
   const src = ST.inv[selIdx];
   const g = G[src.k];
   const cfg = UPG[g.r];
-  const tk = document.getElementById('upgTarget').dataset.tk;
+  const tk = selTarget;
   const tg = G[tk];
-  const ok = Math.random() * 100 < cfg.chance;
+  const cost = g.upg > 0 ? g.upg : 25;
+
+  if(ST.stars < cost){
+    alert('Недостаточно звёзд! Нужно ⭐' + cost.toLocaleString());
+    return;
+  }
+
   document.getElementById('upgBtn').disabled = true;
+  ST.stars -= cost;
   ST.inv.splice(selIdx, 1);
   selIdx = null;
+  selTarget = null;
+
+  const ok = Math.random() * 100 < cfg.chance;
   if(ok){
     ST.inv.push({id: Date.now(), k: tk, ts: Date.now()});
     ST.stats.wins++;
     if(!ST.stats.bestWin || G[tk].buy > G[ST.stats.bestWin].buy) ST.stats.bestWin = tk;
   }
   save();
+  renderHdr();
+
   const ob = document.getElementById('upgResBox');
   ob.className = 'upg-res-box ' + (ok ? 'ok' : 'fail');
   document.getElementById('ureEmo').textContent = ok ? tg.e : '💨';
   document.getElementById('ureStatus').textContent = ok ? '✅ Успех!' : '❌ Неудача';
   document.getElementById('ureDesc').textContent = ok
-    ? g.n + ' → ' + tg.n + ' (NFT ⭐' + tg.buy + ')'
-    : g.n + ' сгорел при апгрейде';
+    ? g.n + ' → ' + tg.n + (tg.nft ? ' NFT' : '') + ' (⭐' + tg.buy + ')'
+    : g.n + ' сгорел. Потрачено ⭐' + cost.toLocaleString();
   document.getElementById('ureClose').style.background = ok
     ? 'linear-gradient(135deg,var(--green),#009970)'
     : 'linear-gradient(135deg,var(--red),#cc0000)';
   document.getElementById('upgResOverlay').classList.add('show');
+
+  // reset panels
+  document.getElementById('targetPanel').style.opacity = '.4';
+  document.getElementById('targetPanel').style.pointerEvents = 'none';
+  document.getElementById('summaryPanel').style.opacity = '.4';
+  document.getElementById('summaryPanel').style.pointerEvents = 'none';
+  document.getElementById('upgArrow2').style.opacity = '.4';
   renderInv();
   if(ok) confetti();
 }
@@ -768,28 +859,11 @@ function closeUpgRes(){
 }
 
 // ===================== LEADERS =====================
-const LD = {
-  wins:[
-    {n:'Alex Pro',     e:'🦁', v:'1 247 побед'},
-    {n:'NightOwl',     e:'🦅', v:'983 победы'},
-    {n:'StarHunter',   e:'🐺', v:'876 побед'},
-    {n:'Lucky77',      e:'🦊', v:'754 победы'},
-    {n:'GiftMaster',   e:'🐯', v:'698 побед'},
-  ],
-  gifts:[
-    {n:'DiamondHands', e:'💎', v:'47 NFT'},
-    {n:'Collectrix',   e:'🌟', v:'38 NFT'},
-    {n:'RareSeeker',   e:'🔮', v:'31 NFT'},
-    {n:'NightOwl',     e:'🦅', v:'28 NFT'},
-    {n:'Alex Pro',     e:'🦁', v:'22 NFT'},
-  ],
-  stars:[
-    {n:'WhaleDrop',    e:'🐋', v:'125 400 ⭐'},
-    {n:'BigSpender',   e:'💸', v:'98 700 ⭐'},
-    {n:'RichKid',      e:'🤑', v:'87 200 ⭐'},
-    {n:'StarFlex',     e:'⭐', v:'65 000 ⭐'},
-    {n:'Lucky77',      e:'🦊', v:'54 300 ⭐'},
-  ],
+// Только реальные данные — только ты
+const LD_EMPTY = {
+  wins:  [],
+  gifts: [],
+  stars: [],
 };
 let curLTab = 'wins';
 
@@ -803,27 +877,19 @@ function setLTab(el, t){
 function renderLeaders(){
   const md = ['🥇','🥈','🥉'];
   const el = document.getElementById('lList');
-  const data = LD[curLTab];
-  el.innerHTML = data.map(function(p, i){
-    return '<div class="lrow fu">' +
-      '<div class="lrank' + (i<3?' r'+(i+1):'') + '">' + (i<3?md[i]:i+1) + '</div>' +
-      '<div class="lava">' + p.e + '</div>' +
-      '<div class="linfo"><div class="lname">' + p.n + '</div>' +
-        '<div class="lsub">' + (curLTab==='wins'?'Побед':curLTab==='gifts'?'NFT':'Звёзд') + '</div></div>' +
-      '<div class="lval">' + p.v + '</div>' +
-    '</div>';
-  }).join('');
-  const mv = curLTab==='wins' ? ST.stats.wins+' побед'
-           : curLTab==='gifts' ? ST.inv.length+' шт'
-           : ST.stars+' ⭐';
-  el.innerHTML += '<div style="border-top:1px solid var(--border);margin-top:7px;padding-top:7px;">' +
+  const mv = curLTab==='wins'  ? ST.stats.wins + ' побед'
+           : curLTab==='gifts' ? ST.inv.length + ' шт'
+           : ST.stars + ' ⭐';
+  // Пока нет других игроков — только ты
+  el.innerHTML =
+    '<div style="border-bottom:1px solid var(--border);padding-bottom:10px;margin-bottom:4px;text-align:center;font-size:11px;color:var(--text3);">Таблица пополняется по мере игры</div>' +
     '<div class="lrow lme">' +
-      '<div class="lrank">—</div>' +
+      '<div class="lrank r1">🥇</div>' +
       '<div class="lava">👤</div>' +
       '<div class="linfo"><div class="lname">' + ST.name + ' <span style="font-size:9px;color:var(--purple3);">(Вы)</span></div>' +
-        '<div class="lsub">Ваша позиция</div></div>' +
+        '<div class="lsub">' + (curLTab==='wins'?'Побед':curLTab==='gifts'?'NFT подарков':'Звёзд') + '</div></div>' +
       '<div class="lval">' + mv + '</div>' +
-    '</div></div>';
+    '</div>';
 }
 
 // ===================== PROFILE =====================
